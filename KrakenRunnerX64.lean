@@ -29,6 +29,7 @@ open Lean Kraken.Fuzzer Kraken.X64
 structure StateSummary where
   regs : List (String × UInt64)
   zmms : List (String × ZmmValue)
+  ks : List (String × UInt64)
   flags : List (String × Bool)
 
 -- Custom json serialization for the state summary. Registers with zero values
@@ -37,16 +38,19 @@ instance : ToJson StateSummary where
   toJson s :=
     let regs := s.regs.filterMap (fun (k, v) => if v == 0 then none else some (k, Json.num v.toNat))
     let zmms := s.zmms.filterMap (fun (k, v) => if v == 0#512 then none else some (k, Json.str (String.ofList (Nat.toDigits 16 v.toNat))))
+    let ks := s.ks.filterMap (fun (k, v) => if v == 0 then none else some (k, Json.num v.toNat))
     let flags := s.flags.map (fun (k, v) => (k, toJson v))
     Json.mkObj [
       ("regs", Json.mkObj regs),
       ("zmms", Json.mkObj zmms),
+      ("ks", Json.mkObj ks),
       ("flags", Json.mkObj flags)
     ]
 
 def summarize (s : MachineData) : StateSummary :=
   let r := s.regs
   let z := s.zmms
+  let k := s.ks
   let f := s.status
   { regs := [("rax", r.rax), ("rbx", r.rbx), ("rcx", r.rcx), ("rdx", r.rdx),
              ("rsi", r.rsi), ("rdi", r.rdi), ("rsp", r.rsp), ("rbp", r.rbp), ("r8", r.r8),
@@ -60,6 +64,8 @@ def summarize (s : MachineData) : StateSummary :=
              ("zmm20", z.zmm20), ("zmm21", z.zmm21), ("zmm22", z.zmm22), ("zmm23", z.zmm23),
              ("zmm24", z.zmm24), ("zmm25", z.zmm25), ("zmm26", z.zmm26), ("zmm27", z.zmm27),
              ("zmm28", z.zmm28), ("zmm29", z.zmm29), ("zmm30", z.zmm30), ("zmm31", z.zmm31)],
+    ks := [("k0", k.k0), ("k1", k.k1), ("k2", k.k2), ("k3", k.k3),
+           ("k4", k.k4), ("k5", k.k5), ("k6", k.k6), ("k7", k.k7)],
     flags := [("cf", f.cf), ("pf", f.pf), ("af", f.af),
               ("zf", f.zf), ("sf", f.sf), ("of", f.of), ("df", s.df)] }
 
@@ -97,6 +103,7 @@ instance : StatusFlagBits StatusFlags where
 instance : Gen Width := ⟨gen_ctors% Width⟩
 instance : Gen AvxWidth := ⟨gen_ctors% AvxWidth⟩
 instance : Gen RegMm := ⟨gen_ctors% RegMm⟩
+instance : Gen RegK := ⟨gen_ctors% RegK⟩
 instance : Gen Reg64 := ⟨gen_ctors% Reg64⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
 instance : Gen ZfCond := ⟨gen_ctors% ZfCond⟩
@@ -126,6 +133,8 @@ instance {w} : Gen (RegOrMem w) := ⟨gen_ctors% RegOrMem⟩
 instance {w} : Gen (Operand w) := ⟨gen_ctors% Operand⟩
 instance {w} : Gen (AvxRegOrMem w) := ⟨gen_ctors% AvxRegOrMem⟩
 instance : Gen AvxShiftCount := ⟨gen_ctors% AvxShiftCount⟩
+instance {n} : Gen (AvxBroadcastSrc n) := ⟨gen_ctors% AvxBroadcastSrc⟩
+instance {n} : Gen (KOperand n) := ⟨gen_ctors% KOperand⟩
 instance {w} : Gen (Operation w) := ⟨gen_ctors% Operation⟩
 instance {w} : Gen (AvxOperation w) := ⟨gen_ctors% AvxOperation⟩
 instance : Gen Instr := ⟨gen_ctors% Instr⟩

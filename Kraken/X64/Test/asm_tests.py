@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import difflib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -145,6 +145,7 @@ class ExecutionState:
     regs: Dict[str, int]
     zmms: Dict[str, str]
     flags: Dict[str, bool]
+    ks: Dict[str, int] = field(default_factory=dict)
 
 def parse_raw_state(raw_bytes: bytes) -> ExecutionState:
     fmt = f"<{len(REGS)}Q Q" + f"{VECTOR_BYTES}s" * len(ZMMS)
@@ -198,7 +199,7 @@ def run_kraken(path: Path) -> Tuple[Optional[ExecutionState], Optional[str]]:
     try:
         res = subprocess.run([KRAKEN_RUNNER, path], capture_output=True, check=True, timeout=TIMEOUT_SECONDS)
         data = json.loads(res.stdout)
-        return ExecutionState(regs=data["regs"], zmms=data["zmms"], flags=data["flags"]), None
+        return ExecutionState(regs=data["regs"], zmms=data["zmms"], flags=data["flags"], ks=data.get("ks", {})), None
     except subprocess.CalledProcessError as e:
         return None, f"Kraken Error:\n{(e.stderr or b"").decode(errors="replace").strip()}"
     # This except clause ensures any stderr messages are shown even if there is a timeout

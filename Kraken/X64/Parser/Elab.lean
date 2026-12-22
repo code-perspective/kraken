@@ -315,6 +315,23 @@ def elabAvxReg (stx : TSyntax `x64_avx_reg) : X64ElabM Expr := withRef stx do
     setOperandWidth (toExpr w)
     pure (toExpr reg)
 
+/-- Evaluate an `x64_kreg` syntax node into a `RegK`. -/
+def evalKReg (stx : TSyntax `x64_kreg) : TermElabM RegK := withRef stx do
+  let `(x64_kreg| %$r:x64_kreg_name) := stx
+    | throwError "expected opmask register"
+  let (stem, sfx) ← splitSuffixed r
+  unless stem == "k" do throwError "invalid opmask register prefix '{stem}'"
+  match sfx with
+  | "0" => pure .k0 | "1" => pure .k1 | "2" => pure .k2 | "3" => pure .k3
+  | "4" => pure .k4 | "5" => pure .k5 | "6" => pure .k6 | "7" => pure .k7
+  | _   => throwError "invalid opmask register index '{sfx}'"
+
+/-- Elaborate an `x64_kreg` into an `Expr` of type `RegK`. -/
+def elabKReg (stx : TSyntax `x64_kreg) : TermElabM Expr := withRef stx do
+  match stx with
+  | `(x64_kreg| %❰ $t ❱) => elabAntiquot t (mkConst ``RegK)
+  | _ => pure (toExpr (← evalKReg stx))
+
 /-- Evaluate a low register for memory addressing (rejecting `%ah`/`%bh`/`%ch`/`%dh`). -/
 def evalLowReg (stx : TSyntax `x64_reg) : TermElabM (Width × Reg64) := withRef stx do
   let ⟨w, r⟩ ← evalReg stx
@@ -631,6 +648,7 @@ def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   | `(x64_avx_op| pxor)        => pure (mkConst ``AvxOperation.pxor)
   | `(x64_avx_op| sha256msg1)  => mkXmmOp ``AvxOperation.sha256msg1
   | `(x64_avx_op| sha256msg2)  => mkXmmOp ``AvxOperation.sha256msg2
+  | `(x64_avx_op| vmovshdup)   => pure (mkConst ``AvxOperation.vmovshdup)
   | _ =>
     let (stem, sfx) ← splitSuffixed stx
     match stem, sfx with
@@ -639,9 +657,11 @@ def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
     | "mova",    "ps"                  => pure (mkConst ``AvxOperation.movaps)
     | "vmova",   "ps"                  => pure (mkConst ``AvxOperation.vmovaps)
     | "vmovdqa", "32" => pure (mkConst ``AvxOperation.vmovdqa32)
-    | "vmovdqa", "" | "vmovdqa", "64" => pure (mkConst ``AvxOperation.vmovdqa)
+    | "vmovdqa", "64" => pure (mkConst ``AvxOperation.vmovdqa64)
+    | "vmovdqa", ""   => pure (mkConst ``AvxOperation.vmovdqa)
     | "vmovdqu", "32" => pure (mkConst ``AvxOperation.vmovdqu32)
-    | "vmovdqu", "" | "vmovdqu", "8" | "vmovdqu", "16" | "vmovdqu", "64" =>
+    | "vmovdqu", "64" => pure (mkConst ``AvxOperation.vmovdqu64)
+    | "vmovdqu", "" | "vmovdqu", "8" | "vmovdqu", "16" =>
       pure (mkConst ``AvxOperation.vmovdqu)
     | "add",     "ps"                  => pure (mkConst ``AvxOperation.addps)
     | "sub",     "ps"                  => pure (mkConst ``AvxOperation.subps)
@@ -660,6 +680,10 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| pshufd)  => pure (mkConst ``AvxOperation.pshufd)
   | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
   | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
+  | `(x64_avx_imm_op| vpshufd) => pure (mkConst ``AvxOperation.vpshufd)
+  | `(x64_avx_imm_op| vpslldq) => pure (mkConst ``AvxOperation.vpslldq)
+  | `(x64_avx_imm_op| vpsrldq) => pure (mkConst ``AvxOperation.vpsrldq)
+  | `(x64_avx_imm_op| vpermq)  => pure (mkConst ``AvxOperation.vpermqImm)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
@@ -683,7 +707,19 @@ def elabAvxLaneOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_op`. -/
 def elabAvx3LaneOp : String → TermElabM Expr
   | "vpadd"    => pure (mkConst ``AvxOperation.vpadd)
+  | "vpsub"    => pure (mkConst ``AvxOperation.vpsub)
+  | "vpminu"   => pure (mkConst ``AvxOperation.vpminu)
+  | "vpcmpgt"  => pure (mkConst ``AvxOperation.vpcmpgt)
+  | "vprolv"   => pure (mkConst ``AvxOperation.vprolv)
+  | "vperm"    => pure (mkConst ``AvxOperation.vperm)
   | "vpermi2"  => pure (mkConst ``AvxOperation.vpermi2)
+  | "vpermt2"  => pure (mkConst ``AvxOperation.vpermt2)
+  | "vpsllv"   => pure (mkConst ``AvxOperation.vpsllv)
+  | "vpsrlv"   => pure (mkConst ``AvxOperation.vpsrlv)
+  | "vpand"    => pure (mkConst ``AvxOperation.vpandElem)
+  | "vpandn"   => pure (mkConst ``AvxOperation.vpandnElem)
+  | "vpor"     => pure (mkConst ``AvxOperation.vporElem)
+  | "vpxor"    => pure (mkConst ``AvxOperation.vpxorElem)
   | "vpunpckl" => pure (mkConst ``AvxOperation.vpunpckl)
   | "vpunpckh" => pure (mkConst ``AvxOperation.vpunpckh)
   | stem       => throwError "invalid packed 3-operand mnemonic '{stem}'"
@@ -703,24 +739,79 @@ def elabSseShiftOp : String → TermElabM Expr
 def elabAvxShiftOp : String → TermElabM Expr
   | "vpsll" => pure (mkConst ``AvxOperation.vpsll)
   | "vpsrl" => pure (mkConst ``AvxOperation.vpsrl)
+  | "vpsra" => pure (mkConst ``AvxOperation.vpsra)
   | stem    => throwError "invalid packed shift mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_op`. -/
 def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx3_op| vpshufb)  => pure (mkConst ``AvxOperation.vpshufb)
-  | `(x64_avx3_op| vpand)    => pure (mkConst ``AvxOperation.vpand)
-  | `(x64_avx3_op| vpandn)   => pure (mkConst ``AvxOperation.vpandn)
-  | `(x64_avx3_op| vpor)     => pure (mkConst ``AvxOperation.vpor)
-  | `(x64_avx3_op| vpxor)    => pure (mkConst ``AvxOperation.vpxor)
-  | _                        => throwError "invalid AVX 3-operand mnemonic"
+  | `(x64_avx3_op| vpshufb)   => pure (mkConst ``AvxOperation.vpshufb)
+  | `(x64_avx3_op| vpand)     => pure (mkConst ``AvxOperation.vpand)
+  | `(x64_avx3_op| vpandn)    => pure (mkConst ``AvxOperation.vpandn)
+  | `(x64_avx3_op| vpor)      => pure (mkConst ``AvxOperation.vpor)
+  | `(x64_avx3_op| vpxor)     => pure (mkConst ``AvxOperation.vpxor)
+  | `(x64_avx3_op| vpmuldq)   => pure (mkConst ``AvxOperation.vpmuldq)
+  | `(x64_avx3_op| vpmuludq)  => pure (mkConst ``AvxOperation.vpmuludq)
+  | `(x64_avx3_op| vpmulhw)   => pure (mkConst ``AvxOperation.vpmulhw)
+  | `(x64_avx3_op| vpmullw)   => pure (mkConst ``AvxOperation.vpmullw)
+  | `(x64_avx3_op| vpmaddwd)  => pure (mkConst ``AvxOperation.vpmaddwd)
+  | `(x64_avx3_op| vpackssdw) => pure (mkConst ``AvxOperation.vpackssdw)
+  | `(x64_avx3_op| vpacksswb) => pure (mkConst ``AvxOperation.vpacksswb)
+  | _                         => throwError "invalid AVX 3-operand mnemonic"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_imm_op`. -/
 def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
+  | `(x64_avx3_imm_op| vpternlogq) => pure (mkConst ``AvxOperation.vpternlogq)
+  | `(x64_avx3_imm_op| vpblendw)   => pure (mkConst ``AvxOperation.vpblendw)
+  | `(x64_avx3_imm_op| vpblendd)   => pure (mkConst ``AvxOperation.vpblendd)
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
+  | `(x64_avx3_imm_op| vshufi32x4) => pure (mkConst ``AvxOperation.vshufi32x4)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
+
+/-- Elaborate an `x64_bcast_src` into an `Expr` of type `AvxBroadcastSrc n`. -/
+def elabBcastSrc (n : Width) (stx : TSyntax `x64_bcast_src) : X64ElabM Expr := withRef stx do
+  match stx with
+  | `(x64_bcast_src| $r:x64_avx_reg) =>
+    let r ← withAvxOperandWidth .W128 (elabAvxReg r)
+    pure (mkApp2 (mkConst ``AvxBroadcastSrc.avx) (toExpr n) r)
+  | `(x64_bcast_src| $r:x64_reg) =>
+    let ⟨w, reg⟩ ← evalReg r
+    unless w == n.gpr32 do
+      throwError "expected {n.gpr32.bits}-bit register, got {w.bits}-bit register"
+    pure (mkApp2 (mkConst ``AvxBroadcastSrc.reg) (toExpr n) (toExpr reg))
+  | `(x64_bcast_src| $m:x64_mem) =>
+    pure (mkApp2 (mkConst ``AvxBroadcastSrc.mem) (toExpr n) (← elabMem m))
+  | `(x64_bcast_src| ❰ $t ❱) =>
+    elabAntiquot t (mkApp (mkConst ``AvxBroadcastSrc) (toExpr n))
+  | _ => throwError "invalid broadcast source operand"
+
+/-- Elaborate an `x64_k_operand` into an `Expr` of type `KOperand n`. -/
+def elabKOperand (n : Width) (stx : TSyntax `x64_k_operand) : X64ElabM Expr := withRef stx do
+  match stx with
+  | `(x64_k_operand| $r:x64_kreg) =>
+    pure (mkApp2 (mkConst ``KOperand.kreg) (toExpr n) (← elabKReg r))
+  | `(x64_k_operand| $r:x64_reg) =>
+    let ⟨w, reg⟩ ← evalReg r
+    unless w == n.gpr32 do
+      throwError "expected {n.gpr32.bits}-bit register, got {w.bits}-bit register"
+    pure (mkApp2 (mkConst ``KOperand.reg) (toExpr n) (toExpr reg))
+  | `(x64_k_operand| $m:x64_mem) =>
+    pure (mkApp2 (mkConst ``KOperand.mem) (toExpr n) (← elabMem m))
+  | `(x64_k_operand| ❰ $t ❱) =>
+    elabAntiquot t (mkApp (mkConst ``KOperand) (toExpr n))
+  | _ => throwError "invalid opmask operand"
+
+/-- Decode the stem of an `x64_vpcmp_pred_op` into `(signed, pred)`. -/
+def evalVpcmpPredStem : String → TermElabM (Bool × Int64)
+  | "vpcmpeq"   => pure (true,  0) | "vpcmplt"   => pure (true,  1)
+  | "vpcmple"   => pure (true,  2) | "vpcmpneq"  => pure (true,  4)
+  | "vpcmpnlt"  => pure (true,  5) | "vpcmpnle"  => pure (true,  6)
+  | "vpcmpequ"  => pure (false, 0) | "vpcmpltu"  => pure (false, 1)
+  | "vpcmpleu"  => pure (false, 2) | "vpcmpnequ" => pure (false, 4)
+  | "vpcmpnltu" => pure (false, 5) | "vpcmpnleu" => pure (false, 6)
+  | stem => throwError "invalid vpcmp predicate mnemonic '{stem}'"
 
 /-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
     `#[dst, src1, src2]`. In a mixed-width instruction the second source has width `src2Width?`. -/
@@ -871,6 +962,16 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabMem m
       let dst ← elabReg dst
       mkAppWidth mk #[dst, src]
+  | `(x64_instr| vbroadcasti128 $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      let src ← withAvxOperandWidth .W128 (elabAvxRegOrMem src)
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.vbroadcasti128) #[dst, src]
+  | `(x64_instr| vbroadcasti32x4 $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr do
+      let src ← withAvxOperandWidth .W128 (elabAvxRegOrMem src)
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.vbroadcasti32x4) #[dst, src]
   | `(x64_instr| $op:x64_avx_op $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxOp op
@@ -895,6 +996,18 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkAvxInstr do
       let mk ← elabAvx3Op op
       mkAppWidth mk (← elabAvx3Operands src2 src1 dst)
+  | `(x64_instr| vextracti128 $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W128) do
+      let imm ← elabImm imm
+      let src ← withAvxOperandWidth .W256 (elabAvxRegOrMem src)
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.vextracti128) #[dst, src, imm]
+  | `(x64_instr| vextracti64x4 $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      let imm ← elabImm imm
+      let src ← withAvxOperandWidth .W512 (elabAvxRegOrMem src)
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.vextracti64x4) #[dst, src, imm]
   | `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxImmOp op
@@ -937,15 +1050,67 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
       mkAppWidth mk #[toExpr n, dst, src, count]
+  | `(x64_instr| vinserti128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      mkAvx3ImmOp (mkConst ``AvxOperation.vinserti128) imm src2 src1 dst (src2Width? := some .W128)
   | `(x64_instr| vinserti64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W512) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vinserti64x4) imm src2 src1 dst (src2Width? := some .W256)
   | `(x64_instr| vperm2i128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W256) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vperm2i128) imm src2 src1 dst
+  | `(x64_instr| vshufi32x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr do
+      let op ← mkAvx3ImmOp (mkConst ``AvxOperation.vshufi32x4) imm src2 src1 dst
+      let w ← instantiateMVars (← getOperandWidth)
+      if w == toExpr AvxWidth.W128 then
+        throwError "vshufi32x4 requires 256-bit or 512-bit operands"
+      return op
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst
+  | `(x64_instr| $op:x64_vpbroadcast_op $src:x64_bcast_src, $dst:x64_avx_operand) =>
+    let (_, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let src ← elabBcastSrc n src
+      let dst ← elabAvxRegOrMem dst
+      mkAppWidth (mkConst ``AvxOperation.vpbroadcast) #[toExpr n, dst, src]
+  | `(x64_instr| vpmovmskb $src:x64_avx_reg, $dst:x64_reg) =>
+    mkAvxInstr do
+      let src ← elabAvxReg src
+      let ⟨n, reg⟩ ← evalReg dst
+      mkAppWidth (mkConst ``AvxOperation.vpmovmskb) #[toExpr n, toExpr reg, src]
+  | `(x64_instr| $op:x64_kmov_op $src:x64_k_operand, $dst:x64_k_operand) =>
+    let (_, n) ← splitLaneSuffixed op
+    mkAvxInstr (width? := some .W128) do
+      let src ← elabKOperand n src
+      let dst ← elabKOperand n dst
+      mkAppWidth (mkConst ``AvxOperation.kmov) #[toExpr n, dst, src]
+  | `(x64_instr| $op:x64_kxor_op $src2:x64_kreg, $src1:x64_kreg, $dst:x64_kreg) =>
+    let (_, n) ← splitLaneSuffixed op
+    mkAvxInstr (width? := some .W128) do
+      let src2 ← elabKReg src2
+      let src1 ← elabKReg src1
+      let dst ← elabKReg dst
+      mkAppWidth (mkConst ``AvxOperation.kxor) #[toExpr n, dst, src1, src2]
+  | `(x64_instr| $op:x64_vpcmp_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_kreg) =>
+    let (stem, n) ← splitLaneSuffixed op
+    let signed := stem == "vpcmp"
+    mkAvxInstr do
+      let imm ← elabImm imm
+      let src2 ← elabAvxRegOrMem src2
+      let src1 ← elabAvxRegOrMem src1
+      let dst ← elabKReg dst
+      mkAppWidth (mkConst ``AvxOperation.vpcmp) #[toExpr signed, toExpr n, dst, src1, src2, imm]
+  | `(x64_instr| $op:x64_vpcmp_pred_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_kreg) =>
+    let (stem, n) ← splitLaneSuffixed op
+    let (signed, pred) ← evalVpcmpPredStem stem
+    mkAvxInstr do
+      let src2 ← elabAvxRegOrMem src2
+      let src1 ← elabAvxRegOrMem src1
+      let dst ← elabKReg dst
+      mkAppWidth (mkConst ``AvxOperation.vpcmp)
+        #[toExpr signed, toExpr n, dst, src1, src2, toExpr (ConstExpr.int64 pred)]
   | `(x64_instr| $op:x64_vmov_gp_op $src:x64_avx_reg, $dst:x64_avx_reg) =>
     let n ← evalVmovGpWidth op
     if n != .W64 then throwErrorAt op "vmovd takes no two xmm operands"

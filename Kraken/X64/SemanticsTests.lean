@@ -260,6 +260,16 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   a.permute2Halves b 0x83#8 ==
     0x00000000000000000000000000000000_33333333333333333333333333333333#256
 
+/-! `vshufi32x4` at 256-bit width selects lane 0 from `a` by `imm[0]` and lane 1 from `b` by `imm[1]`. -/
+
+#guard
+  let a : BitVec 256 := (0xA1#128 ++ 0xA0#128)
+  let b : BitVec 256 := (0xB1#128 ++ 0xB0#128)
+  BitVec.shuffle128Lanes (w := .W256) a b 0x02#8 == (0xB1#128 ++ 0xA0#128) &&
+  BitVec.shuffle128Lanes (w := .W256) a b 0x01#8 == (0xB0#128 ++ 0xA1#128) &&
+  BitVec.shuffle128Lanes (w := .W256) a b 0x03#8 == (0xB1#128 ++ 0xA1#128) &&
+  BitVec.shuffle128Lanes (w := .W256) a b 0x00#8 == (0xB0#128 ++ 0xA0#128)
+
 /-! A legacy SSE unpack faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
 
 #guard match runAvx (w := .W128) (.punpckl .W8 (.avx (.xmm .mm0)) at0x1008) with

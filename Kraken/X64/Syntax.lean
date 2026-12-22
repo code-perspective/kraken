@@ -17,6 +17,7 @@ instance : ToString Width where
 namespace Width
 @[kstep, simp, reducible] def bits : Width → Nat | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64
 @[kstep, simp, reducible] def bytes : Width → Nat | W8 => 1 | W16 => 2 | W32 => 4 | W64 => 8
+@[kstep, simp, reducible] def gpr32 : Width → Width | W64 => W64 | _ => W32
 @[kstep] abbrev bytesv (w : Width) {n} : BitVec n := BitVec.ofNat n w.bytes
 @[kstep] abbrev type (w : Width) : Type := BitVec w.bits
 instance {w : Width} : Coe Bool w.type where coe := fun b : Bool => BitVec.ofNat _ b.toNat
@@ -65,6 +66,10 @@ inductive RegMm
   | mm20 | mm21 | mm22 | mm23
   | mm24 | mm25 | mm26 | mm27
   | mm28 | mm29 | mm30 | mm31
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+inductive RegK
+  | k0 | k1 | k2 | k3 | k4 | k5 | k6 | k7
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Reg64
@@ -181,6 +186,20 @@ inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive AvxShiftCount | regOrMem (_ : AvxRegOrMem .W128) | imm8 (v : ConstExpr)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Source operand of `vpbroadcast{b,w,d,q}`: low lane of an xmm register, a 32/64-bit GPR, or memory of width `n`. -/
+inductive AvxBroadcastSrc (n : Width)
+  | avx (r : AvxReg .W128)
+  | reg (r : Reg n.gpr32)
+  | mem (a : AddrExpr)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- Operand of `kmov{b,w,d,q}`: an opmask register, a 32/64-bit GPR, or memory of width `n`. -/
+inductive KOperand (n : Width)
+  | kreg (r : RegK)
+  | reg (r : Reg n.gpr32)
+  | mem (a : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
@@ -307,24 +326,67 @@ inductive AvxOperation (w : AvxWidth)
   -- AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqu64 (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqa64 (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovshdup (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpsub (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpmuldq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpmuludq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpmulhw (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpmullw (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpmaddwd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpminu (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpackssdw (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpacksswb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpcmpgt (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vprolv (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpternlogq (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpblendw (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpblendd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vshufi32x4 (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vperm (n : Width) (_ : AvxDst w) (idx src : AvxRegOrMem w)
+  | vpermqImm (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpermt2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vinserti128 (_ : AvxDst .W256) (src1 : AvxRegOrMem .W256) (src2 : AvxRegOrMem .W128) (imm : ConstExpr)
   | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vextracti128 (_ : AvxDst .W128) (src : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vextracti64x4 (_ : AvxDst .W256) (src : AvxRegOrMem .W512) (imm : ConstExpr)
+  | vbroadcasti128 (_ : AvxDst .W256) (src : AvxRegOrMem .W128)
+  | vbroadcasti32x4 (_ : AvxDst w) (src : AvxRegOrMem .W128)
+  | vpbroadcast (n : Width) (_ : AvxDst w) (src : AvxBroadcastSrc n)
+  | vpmovmskb (n : Width) (_ : Reg n) (src : AvxReg w)
   | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpsra (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpslldq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpsrldq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpsllv (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpsrlv (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   -- AVX2 bitwise operations
   | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  -- AVX-512 typed bitwise operations (`d`/`q` suffixes)
+  | vpandElem (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpandnElem (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vporElem (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpxorElem (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   -- AVX2 unpack and permute operations
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- AVX-512 opmask and compare-to-mask operations
+  | kmov (n : Width) (dst src : KOperand n)
+  | kxor (n : Width) (dst src1 src2 : RegK)
+  | vpcmp (signed : Bool) (n : Width) (dst : RegK) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

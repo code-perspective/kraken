@@ -29,6 +29,11 @@ instance : ToString RegMm where
   | .mm24 => "mm24" | .mm25 => "mm25" | .mm26 => "mm26" | .mm27 => "mm27"
   | .mm28 => "mm28" | .mm29 => "mm29" | .mm30 => "mm30" | .mm31 => "mm31"
 
+instance : ToString RegK where
+  toString
+  | .k0 => "k0" | .k1 => "k1" | .k2 => "k2" | .k3 => "k3"
+  | .k4 => "k4" | .k5 => "k5" | .k6 => "k6" | .k7 => "k7"
+
 def Reg.toStr {w} (r : Reg w) : String := match w, r with
   | .W64, .low r _ => toString r
   | .W32, .low r _ => match r with
@@ -107,6 +112,18 @@ def AvxRegOrMem.toStr {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String
     | .W256 => "YMMWORD PTR " ++ a.toStr addr_w
     | .W128 => "XMMWORD PTR " ++ a.toStr addr_w
 instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
+
+def AvxBroadcastSrc.toStr {n} (s : AvxBroadcastSrc n) (addr_w : Width := .W64) : String :=
+  match s with
+  | .avx r => toString r
+  | .reg r => toString r
+  | .mem a => RegOrMem.toStr (.mem a : RegOrMem n) addr_w
+
+def KOperand.toStr {n} (o : KOperand n) (addr_w : Width := .W64) : String :=
+  match o with
+  | .kreg r => toString r
+  | .reg r => toString r
+  | .mem a => RegOrMem.toStr (.mem a : RegOrMem n) addr_w
 
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
@@ -262,30 +279,88 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .sha256msg2 dst src => s!"sha256msg2 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqu32 dst src => s!"vmovdqu32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovdqu64 dst src => s!"vmovdqu64 {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovdqa64 dst src => s!"vmovdqa64 {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovshdup dst src => s!"vmovshdup {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpsub n dst a b =>
+    s!"vpsub{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpmuldq dst a b => s!"vpmuldq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpmuludq dst a b => s!"vpmuludq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpmulhw dst a b => s!"vpmulhw {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpmullw dst a b => s!"vpmullw {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpmaddwd dst a b => s!"vpmaddwd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpminu n dst a b =>
+    s!"vpminu{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpackssdw dst a b => s!"vpackssdw {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpacksswb dst a b => s!"vpacksswb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmpgt n dst a b =>
+    s!"vpcmpgt{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vprolv n dst a b =>
+    s!"vprolv{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlogq dst b c imm => s!"vpternlogq {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpshufd dst src imm => s!"vpshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpblendw dst a b imm => s!"vpblendw {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vpblendd dst a b imm => s!"vpblendd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vshufi32x4 dst a b imm =>
+    s!"vshufi32x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vperm n dst idx a =>
+    s!"vperm{laneSuffix n} {dst.toStr addr_w}, {idx.toStr addr_w}, {a.toStr addr_w}"
+  | .vpermqImm dst src imm => s!"vpermq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vpermi2 n dst a b =>
     s!"vpermi2{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpermt2 n dst a b =>
+    s!"vpermt2{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vinserti128 dst a b imm =>
+    s!"vinserti128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vinserti64x4 dst a b imm =>
     s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vextracti128 dst src imm => s!"vextracti128 {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vextracti64x4 dst src imm => s!"vextracti64x4 {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vbroadcasti128 dst src => s!"vbroadcasti128 {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vbroadcasti32x4 dst src => s!"vbroadcasti32x4 {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vpbroadcast n dst src => s!"vpbroadcast{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vpmovmskb _ dst src => s!"vpmovmskb {dst}, {src}"
   | .vpsll n dst src count =>
     s!"vpsll{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
   | .vpsrl n dst src count =>
     s!"vpsrl{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
+  | .vpsra n dst src count =>
+    s!"vpsra{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
+  | .vpslldq dst src imm => s!"vpslldq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpsrldq dst src imm => s!"vpsrldq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpsllv n dst a b =>
+    s!"vpsllv{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpsrlv n dst a b =>
+    s!"vpsrlv{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpand dst a b => s!"vpand {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpxor dst a b => s!"vpxor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpandElem n dst a b =>
+    s!"vpand{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpandnElem n dst a b =>
+    s!"vpandn{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vporElem n dst a b =>
+    s!"vpor{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpxorElem n dst a b =>
+    s!"vpxor{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpunpckl n dst a b =>
     s!"vpunpckl{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpunpckh n dst a b =>
     s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .kmov n dst src => s!"kmov{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .kxor n dst a b => s!"kxor{laneSuffix n} {dst}, {a}, {b}"
+  | .vpcmp signed n dst a b imm =>
+    let stem := if signed then "vpcmp" else "vpcmpu"
+    s!"{stem}{laneSuffix n} {dst}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
