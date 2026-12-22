@@ -228,4 +228,69 @@ def _root_.BitVec.permute2Halves (a b : BitVec 256) (imm : BitVec 8) : BitVec 25
       | 0 => a0 | 1 => a1 | 2 => b0 | _ => b1
   .ofBitVec128x2 (pick (imm.extractLsb' 0 4), pick (imm.extractLsb' 4 4))
 
+/-- Signed saturation of `x` to an `n`-bit two's complement integer. -/
+def _root_.BitVec.satSigned {m : Nat} (n : Nat) (x : BitVec m) : BitVec n :=
+  let lo : Int := -(2 ^ (n - 1))
+  let hi : Int := 2 ^ (n - 1) - 1
+  BitVec.ofInt n (max lo (min hi x.toInt))
+
+/-- Pack `2 * c`-bit signed lanes of `a` then `b` into `c`-bit signed-saturated lanes, within each
+16-byte block. -/
+def _root_.BitVec.packSigned {w : Nat} (c : Nat) (a b : BitVec w) : BitVec w :=
+  let half := 64 / c
+  BitVec.ofLanes w c fun i =>
+    let block := i / (2 * half)
+    let idx := i % (2 * half)
+    let src := if idx < half then a else b
+    BitVec.satSigned c (src.lane (2 * c) (block * half + idx % half))
+
+/-- Dwords from `b` where bit `i` of `imm` is set, and from `a` elsewhere. -/
+def _root_.BitVec.blendDwords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
+  BitVec.ofLanes w 32 fun i => if imm.getLsbD i then b.lane 32 i else a.lane 32 i
+
+/-- Lanes of `c` bits picked from `a` by the lanes of `idx`.
+
+The number of lanes per vector must be a power of two; each index's low bits pick a lane. -/
+def _root_.BitVec.permute1 {w : Nat} (c : Nat) (idx a : BitVec w) : BitVec w :=
+  let laneMask := w / c - 1
+  BitVec.ofLanes w c fun j => a.lane c ((idx.lane c j).toNat &&& laneMask)
+
+/-- Qwords of `a` picked by `imm`, within each 32-byte block: qword `i` takes bits `2i` and `2i + 1`. -/
+def _root_.BitVec.permuteQwords {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
+  BitVec.ofLanes w 64 fun i => a.lane 64 (4 * (i / 4) + (imm.toNat >>> (2 * (i % 4))) % 4)
+
+/-- 128-bit lanes of `a` and `b` picked by `imm` (`vshufi32x4` / `vshufi64x2`). -/
+def _root_.BitVec.shuffle128Lanes {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec 8) : BitVec w.bits :=
+  match w with
+  | .W512 =>
+    BitVec.ofLanes 512 128 fun i =>
+      let sel := (imm.toNat >>> (2 * i)) % 4
+      if i < 2 then a.lane 128 sel else b.lane 128 sel
+  | .W256 =>
+    BitVec.ofLanes 256 128 fun i =>
+      if i == 0 then a.lane 128 (imm.toNat % 2) else b.lane 128 ((imm.toNat >>> 1) % 2)
+  | .W128 => a
+
+/-- Within each 16-byte block, shift left by `imm` bytes (zeroing if `imm ≥ 16`). -/
+def _root_.BitVec.shiftBytesLeft {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
+  let c := imm.toNat
+  BitVec.ofLanes w 128 fun i => if c < 16 then (a.lane 128 i) <<< (8 * c) else 0#128
+
+/-- Within each 16-byte block, shift right by `imm` bytes (zeroing if `imm ≥ 16`). -/
+def _root_.BitVec.shiftBytesRight {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
+  let c := imm.toNat
+  BitVec.ofLanes w 128 fun i => if c < 16 then (a.lane 128 i) >>> (8 * c) else 0#128
+
+/-- Evaluate an AVX-512 packed integer comparison predicate (`imm[2:0]`). -/
+def _root_.BitVec.cmpPred {n : Nat} (signed : Bool) (pred : Nat) (a b : BitVec n) : Bool :=
+  match pred % 8 with
+  | 0 => a == b
+  | 1 => if signed then a.slt b else a.ult b
+  | 2 => if signed then a.sle b else a.ule b
+  | 3 => false
+  | 4 => a != b
+  | 5 => !(if signed then a.slt b else a.ult b)
+  | 6 => !(if signed then a.sle b else a.ule b)
+  | _ => true
+
 end Kraken.X64

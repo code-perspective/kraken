@@ -1549,4 +1549,33 @@ local elab "elabX64Nop% " s:str : term => elabX64 s.getString
 
 end nop_and_align
 
+section avx2_avx512_opmask
+
+#guard ⸨instr| vpsubd %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpsub .W32 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpmuldq %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpmuldq (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vprolvq %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vprolv .W64 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vpermt2d %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpermt2 .W32 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vpermq $0x4e, %ymm1, %ymm2 ⸩ =
+  Instr.avx .W64 .W256 (.vpermqImm (.avx (.ymm .mm2)) (.avx (.ymm .mm1)) (.int64 0x4e))
+#guard ⸨instr| vpermq %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vperm .W64 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| kmovw %eax, %k1 ⸩ =
+  Instr.avx .W64 .W128 (.kmov .W16 (.kreg .k1) (.reg .eax))
+#guard ⸨instr| kxorw %k2, %k1, %k3 ⸩ =
+  Instr.avx .W64 .W128 (.kxor .W16 .k3 .k1 .k2)
+#guard ⸨instr| vpcmpltuw %zmm2, %zmm1, %k1 ⸩ =
+  Instr.avx .W64 .W512 (.vpcmp false .W16 .k1 (.avx (.zmm .mm1)) (.avx (.zmm .mm2)) (.int64 1))
+#guard ⸨instr| vshufi32x4 $0x02, %ymm1, %ymm0, %ymm2 ⸩ =
+  Instr.avx .W64 .W256 (.vshufi32x4 (.avx (.ymm .mm2)) (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.int64 0x02))
+
+/-- error: vshufi32x4 requires 256-bit or 512-bit operands -/
+#guard_msgs in
+#check ⸨prog| vshufi32x4 $0x02, %xmm1, %xmm0, %xmm2 ⸩
+
+end avx2_avx512_opmask
+
 end Tests

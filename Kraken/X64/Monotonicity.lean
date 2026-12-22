@@ -94,6 +94,30 @@ theorem AvxShiftCount.interp_mono [AddressSize] (c : AvxShiftCount)
   | regOrMem o => simp only [AvxShiftCount.interp, AvxRegOrMem.interp_mono hL o hb]
   | imm8 v => simp only [AvxShiftCount.interp, ConstExpr.interp!_mono hL v hb]
 
+theorem AvxBroadcastSrc.interp_mono {n} [AddressSize] (o : AvxBroadcastSrc n)
+    (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
+    (ret : n.type → MachineData → Effects) :
+    @AvxBroadcastSrc.interp n L₁ _ o s p ret = @AvxBroadcastSrc.interp n L₂ _ o s p ret := by
+  cases o with
+  | avx _ | reg _ => rfl
+  | mem a => simp only [AvxBroadcastSrc.interp, AddrExpr.interp_mono hL a hb]
+
+theorem KOperand.interp_mono {n} [AddressSize] (o : KOperand n)
+    (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
+    (ret : n.type → MachineData → Effects) :
+    @KOperand.interp n L₁ _ o s p ret = @KOperand.interp n L₂ _ o s p ret := by
+  cases o with
+  | kreg _ | reg _ => rfl
+  | mem a => simp only [KOperand.interp, AddrExpr.interp_mono hL a hb]
+
+theorem MachineData.setK_mono {n} [AddressSize] (s : MachineData) (d : KOperand n) (v : n.type)
+    (hb : ∀ l ∈ d.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64)
+    (ret : MachineData → Effects) :
+    @MachineData.setK n L₁ _ s d v p ret = @MachineData.setK n L₂ _ s d v p ret := by
+  cases d with
+  | kreg _ | reg _ => rfl
+  | mem a => simp only [MachineData.setK, AddrExpr.interp_mono hL a hb]
+
 theorem RelRegOrMem.interp_mono [AddressSize] (o : RelRegOrMem)
     (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)
     (ret : BitVec 64 → MachineData → Effects) :
@@ -140,7 +164,8 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [AvxOperation.usedLabels, hl])) only
       [AvxOperation.interp, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
-       AvxRegOrMem.interp_mono hL, AvxShiftCount.interp_mono hL, MachineData.set_mono hL,
+       AvxRegOrMem.interp_mono hL, AvxShiftCount.interp_mono hL, AvxBroadcastSrc.interp_mono hL,
+       KOperand.interp_mono hL, MachineData.set_mono hL, MachineData.setK_mono hL,
        MachineData.setAvx_mono hL, MachineData.setAvxLegacy_mono hL]
 
 theorem Instr.interp_mono (i : Instr) (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome)
